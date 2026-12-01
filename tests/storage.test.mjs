@@ -8,19 +8,12 @@ import { PGlite } from '@electric-sql/pglite'
 const userA = '00000000-0000-0000-0000-000000000001'
 const userB = '00000000-0000-0000-0000-000000000002'
 
+const existingUser = '00000000-0000-0000-0000-000000000003'
+
 async function database(legacy = false) {
   const db = new PGlite()
-  await db.exec(`
-    create role anon; create role authenticated; create role service_role;
-    create schema auth;
-    create table auth.users (id uuid primary key);
-    create function auth.uid() returns uuid language sql stable as
-      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    create function auth.role() returns text language sql stable as
-      $$ select current_setting('request.jwt.claim.role', true) $$;
-    grant usage on schema auth to authenticated, service_role;
-    grant execute on all functions in schema auth to authenticated, service_role;
-  `)
+  await db.exec(await readFile(new URL('./auth-stub.sql', import.meta.url), 'utf8'))
+  await db.query('insert into auth.users(id) values ($1)', [existingUser])
   const sql = await readFile(new URL('../supabase/migrations/202610070001_t05_trip_storage.sql', import.meta.url), 'utf8')
   // PGlite supplies gen_random_uuid in core; it has no pgcrypto extension.
   const initial = sql.replace('create extension if not exists pgcrypto;', '')
@@ -86,5 +79,23 @@ test('forward migration repairs an already-applied schema without losing data or
     await db.exec('reset role; set role service_role')
     await db.query("select set_config('request.jwt.claim.role', 'service_role', false)")
     await rejectsCode(db.query("select public.operator_set_tier_limits('free', 4, 60, null)"), '40001')
+  } finally { await db.close() }
+})
+
+test('backfill lets a pre-migration account save and preserves managed profiles on rerun', async () => {
+  const db = await database()
+  try {
+    const migration = await readFile(new URL('../supabase/migrations/202612010001_backfill_user_profiles.sql', import.meta.url), 'utf8')
+    await db.query("select set_config('request.jwt.claim.sub', $1, false)", [existingUser])
+    await rejectsCode(db.query("select create_trip('Before')"), '42501')
+    await db.exec('reset role')
+    await db.query("update user_profiles set tier='paid1', is_admin=true where user_id=$1", [userB])
+    await db.exec(migration)
+    await db.exec(migration)
+    assert.deepEqual((await db.query('select tier, is_admin from user_profiles where user_id=$1', [userB])).rows, [{ tier: 'paid1', is_admin: true }])
+    await db.exec('set role authenticated')
+    assert.deepEqual((await db.query('select tier, is_admin from user_profiles')).rows, [{ tier: 'free', is_admin: false }])
+    await db.query("select create_trip('After')")
+    assert.deepEqual((await db.query('select name from trips')).rows, [{ name: 'After' }])
   } finally { await db.close() }
 })

@@ -23,7 +23,7 @@ Supabase 설정 없이도 설치·타입 검사·빌드를 수행할 수 있습�
 ## Supabase 개발 프로젝트 연결
 
 1. 개인 Supabase 프로젝트에서 Google provider를 켜고 Google OAuth client 설정을 완료합니다. Supabase Auth의 Site URL과 Redirect URLs에 개발 주소(기본 `http://localhost:5173`)와 사용할 HTTPS 앱 origin을 등록합니다.
-2. SQL Editor에서 [T05 migration](supabase/migrations/202610070001_t05_trip_storage.sql)을 적용합니다. 새 DB에서는 001 후 [002 전진 migration](supabase/migrations/202610070002_revision_guards.sql)도 적용합니다. 001이 이미 적용된 DB에는 002만 추가하며 초기 테이블을 재생성하지 않습니다. 초기 migration은 등급 한도 3/50, 15/150, 50/300, 사용자별 RLS, 여행 revision 및 원자적 생성 RPC를 준비합니다.
+2. SQL Editor에서 [T05 migration](supabase/migrations/202610070001_t05_trip_storage.sql)을 적용합니다. 새 DB는 001 → 002 → [기존 계정 프로필 보완](supabase/migrations/202612010001_backfill_user_profiles.sql) 순서로 적용합니다. 기존 DB는 이미 적용한 단계 이후부터 진행합니다. 마지막 스크립트는 가입 당시 프로필이 없던 계정에 무료 등급을 부여하고, 기존 등급과 관리자 권한을 보존합니다. 초기 migration은 등급 한도 3/50, 15/150, 50/300, 사용자별 RLS, 여행 revision 및 원자적 생성 RPC를 준비합니다.
 3. `.env.example`을 참고해 `.env.local`에 프로젝트 URL과 publishable/anon 공개 키를 입력합니다. 이 두 값은 브라우저 공개 설정입니다. `service_role` 키는 브라우저 환경 변수나 저장소에 넣지 않습니다.
 4. `npm run dev`로 실행하고 Google 로그인 후 여행을 만들고 날짜를 추가합니다.
 
@@ -49,6 +49,8 @@ commit;
 - 오프라인 사본은 백업이 아니며 브라우저 저장소 삭제·기기 변경·origin 변경 후 유지되지 않을 수 있습니다.
 
 ## 검증 상태
+
+`bash tests/postgres-races.sh`는 Docker의 격리된 PostgreSQL 17에서 기존 계정 복구와 동시 저장을 검사합니다. 두 DB 연결이 마지막 여행 한도, 같은 여행의 변경 번호, 다른 여행의 장소 추가, 정책·등급 변경과 생성을 경합하게 합니다. 실제 Google 로그인과 Android 검증은 별도로 진행합니다.
 
 GitHub Actions는 `npm ci`, `npm run typecheck`, `npm test`, `npm run test:browser`, `npm run build`를 실행합니다. `npm test`는 PGlite PostgreSQL과 최소 Auth stub의 저장 계약 검사입니다. 실제 OAuth/PostgREST나 다중 연결 잠금 검증은 아닙니다. `npm run test:browser`는 Chromium의 실제 IndexedDB에 가상 계정/HTTP 응답을 적용한 인증·사본·복구 회귀 검증입니다. 테스트 실행 전에 `npx playwright install chromium`을 수행합니다. CI는 Chromium 설치도 수행합니다. T05의 SQL/RLS 동시성은 실제 Supabase 프로젝트에서 별도 확인해야 합니다. 실제 Google OAuth, 서버 권한·경쟁 요청, IndexedDB와 Android 실기기 동작은 해당 계정/기기에서 수행하기 전까지 확인된 것으로 보지 않습니다.
 

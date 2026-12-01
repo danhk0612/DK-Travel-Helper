@@ -24,6 +24,6 @@
 
 ## 설정과 다음 작업
 
-개발 연결은 README와 `.env.example`을 따른다. 공개 URL/키는 `.env.local`, 서비스 비밀 키는 서버에서만 사용한다. 초기 migration을 적용한 개발 DB는 `202610070002_revision_guards.sql`만 추가한다. 새 DB는 001→002 순서다. 테이블을 삭제/재생성하지 않는다. 형식 버전 없는 예전 사본은 온라인에서 다시 준비한다.
+개발 연결은 README와 `.env.example`을 따른다. 공개 URL/키는 `.env.local`, 서비스 비밀 키는 서버에서만 사용한다. 새 DB는 001 → 002 → `202612010001_backfill_user_profiles.sql` 순서로 적용하고, 기존 DB는 미적용 단계만 추가한다. 마지막 migration은 기존 가입자의 누락된 프로필을 보완한다. 독립 PostgreSQL 17의 경쟁 검증 명령은 `bash tests/postgres-races.sh`다. 테이블을 삭제/재생성하지 않는다. 형식 버전 없는 예전 사본은 온라인에서 다시 준비한다.
 
 다음은 [T05-V1](tasks/TASK-T05-V1.md)(저성능 Work)의 실제 Google/Supabase/RLS·여러 연결 경쟁·PC→Android 검증이다. 개발 서비스 설정/기기 결과가 없어 차단 상태다. T05는 진행 중이며 PR #7 미병합, T05A/T06은 미착수다. 과거 작업 경과는 Git 기록으로 확인한다.
