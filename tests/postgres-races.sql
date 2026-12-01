@@ -91,3 +91,58 @@ begin
     raise exception 'unexpected persisted trips, dates, places or revisions';
   end if;
 end $$;
+
+-- Exercise each tier through the real RPCs as a synthetic authenticated user.
+set role service_role;
+select operator_set_tier_limits('free', 3, 50, 2);
+reset role;
+insert into auth.users(id) values
+  ('00000000-0000-0000-0000-000000000003'),
+  ('00000000-0000-0000-0000-000000000004'),
+  ('00000000-0000-0000-0000-000000000005');
+set role service_role;
+select operator_set_user_access('00000000-0000-0000-0000-000000000004', 'paid1', false);
+select operator_set_user_access('00000000-0000-0000-0000-000000000005', 'paid2', false);
+reset role;
+set role authenticated;
+do $$
+declare
+  sample record;
+  first_trip uuid;
+  result text;
+begin
+  for sample in select * from (values
+    ('00000000-0000-0000-0000-000000000003', 3, 50),
+    ('00000000-0000-0000-0000-000000000004', 15, 150),
+    ('00000000-0000-0000-0000-000000000005', 50, 300)
+  ) as cases(user_id, trips_allowed, places_allowed) loop
+    perform set_config('request.jwt.claim.sub', sample.user_id, false);
+    first_trip := create_trip('First trip');
+    for i in 2..sample.trips_allowed loop perform create_trip('Trip ' || i); end loop;
+    if test_write('select create_trip(''Extra'')') <> 'P0001' then raise exception 'trip boundary: %', sample; end if;
+    for i in 1..sample.places_allowed loop perform add_trip_place(first_trip, 'Place ' || i, i); end loop;
+    result := test_write(format('select add_trip_place(%L, ''Extra'', %s)', first_trip, sample.places_allowed + 1));
+    if result <> 'P0001' then raise exception 'place boundary: %, got %', sample, result; end if;
+  end loop;
+end $$;
+reset role;
+
+-- The last account now exceeds both free limits. Existing dates stay editable.
+set role service_role;
+select operator_set_user_access('00000000-0000-0000-0000-000000000005', 'free', false);
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000005';
+do $$
+declare
+  first_trip uuid := (select id from trips where name='First trip');
+begin
+  perform add_trip_date(first_trip, '2026-12-01', 301);
+  if test_write(format('select add_trip_date(%L, ''2026-12-01'', 302)', first_trip)) <> '23505'
+    or test_write('select create_trip(''After downgrade'')') <> 'P0001'
+    or test_write(format('select add_trip_place(%L, ''Extra'', 302)', first_trip)) <> 'P0001'
+    or (select count(*) from trips) <> 50 or (select count(*) from places) <> 300
+    or (select count(*) from trip_dates) <> 1 or (select revision from trips where id=first_trip) <> 302 then
+    raise exception 'downgrade or duplicate date changed saved data';
+  end if;
+end $$;

@@ -393,3 +393,35 @@ test('late token refresh cannot restore a session after logout',async()=>{
     assert.deepEqual(f.errors,[])
   } finally {await f.close()}
 })
+
+test('duplicate date keeps the input editable and allows saving a different date', async () => {
+  const firstDate = '2026-12-01'
+  const nextDate = '2026-12-02'
+  const saved = { ...trip(), trip_dates: [{ id: N, travel_date: firstDate }] }
+  const requests = []
+  const f = await fixture({ route: route => {
+    if (!route.request().url().includes('/rpc/add_trip_date')) return json(route, [saved])
+    const { p_date, p_expected_revision } = route.request().postDataJSON()
+    requests.push([p_date, p_expected_revision])
+    if (p_date === firstDate) return json(route, { code: '23505', message: 'duplicate key' }, 409)
+    saved.revision++
+    saved.trip_dates.push({ id: B, travel_date: p_date })
+    return route.fulfill({ status: 204 })
+  } })
+  try {
+    await f.page.goto(origin + '/')
+    await f.page.getByRole('button', { name: /A 여행/ }).click()
+    const input = f.page.getByLabel('여행 날짜 추가')
+    const submit = f.page.getByRole('button', { name: '날짜 추가', exact: true })
+    await input.fill(firstDate)
+    await submit.click()
+    await f.page.getByText('이미 등록한 여행 날짜입니다. 다른 날짜를 선택해 주세요.').waitFor()
+    assert.equal(await input.inputValue(), firstDate)
+    await input.fill(nextDate)
+    await submit.click()
+    await until(async () => (await f.page.locator('.revision-line').textContent()).includes('revision 2'))
+    assert.deepEqual(requests, [[firstDate, 1], [nextDate, 1]])
+    assert.equal(await f.page.locator('.date-list li').count(), 2)
+    assert.deepEqual(f.errors, [])
+  } finally { await f.close() }
+})

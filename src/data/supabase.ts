@@ -156,7 +156,10 @@ async function request<T>(path: string, session: UserSession, init: RequestInit 
   if (!response.ok) {
     if (response.status === 401) throw new AuthenticationError()
     const message = String(errorBody?.message ?? errorBody?.details ?? '서버 요청에 실패했습니다.')
-    if (response.status === 409 || String(errorBody?.code) === '40001') throw new RevisionConflictError()
+    if (errorBody?.code === '40001') throw new RevisionConflictError()
+    if (path === 'rpc/add_trip_date' && errorBody?.code === '23505') {
+      throw new Error('이미 등록한 여행 날짜입니다. 다른 날짜를 선택해 주세요.')
+    }
     if (String(errorBody?.code) === 'P0001') throw new LimitReachedError(message)
     if (isWrite && response.status >= 500) throw new UnknownWriteError()
     throw new Error(message)
